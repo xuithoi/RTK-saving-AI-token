@@ -3,6 +3,8 @@
 use crate::hooks::constants::{HOOKS_SUBDIR, REWRITE_HOOK_FILE};
 use serde::Serialize;
 
+const HERMES_PLUGIN_DIR: &str = ".hermes/plugins/rtk-rewrite";
+
 /// RTK support status for a command.
 #[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
 pub enum RtkStatus {
@@ -94,6 +96,7 @@ pub fn format_text(report: &DiscoverReport, limit: usize, verbose: bool) -> Stri
 
     if report.supported.is_empty() && report.unsupported.is_empty() {
         out.push_str("\nNo missed savings found. RTK usage looks good!\n");
+        append_installed_status_notes(&mut out);
         return out;
     }
 
@@ -168,7 +171,16 @@ pub fn format_text(report: &DiscoverReport, limit: usize, verbose: bool) -> Stri
 
     out.push_str("\n~estimated from tool_result output sizes\n");
 
-    // Cursor note: check if Cursor hooks are installed
+    append_installed_status_notes(&mut out);
+
+    if verbose && report.parse_errors > 0 {
+        out.push_str(&format!("Parse errors skipped: {}\n", report.parse_errors));
+    }
+
+    out
+}
+
+fn append_installed_status_notes(out: &mut String) {
     if let Some(home) = dirs::home_dir() {
         let cursor_hook = home
             .join(".cursor")
@@ -177,13 +189,11 @@ pub fn format_text(report: &DiscoverReport, limit: usize, verbose: bool) -> Stri
         if cursor_hook.exists() {
             out.push_str("\nNote: Cursor sessions are tracked via `rtk gain` (discover scans Claude Code only)\n");
         }
-    }
 
-    if verbose && report.parse_errors > 0 {
-        out.push_str(&format!("Parse errors skipped: {}\n", report.parse_errors));
+        if home.join(HERMES_PLUGIN_DIR).is_dir() {
+            out.push_str("\nNote: Hermes plugin is installed; Hermes sessions are tracked via `rtk gain` (discover scans Claude Code only)\n");
+        }
     }
-
-    out
 }
 
 /// Format report as JSON.
@@ -218,6 +228,9 @@ fn truncate_str(s: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    static HOME_ENV_LOCK: Mutex<()> = Mutex::new(());
 
     fn make_report(total_commands: usize, already_rtk: usize) -> DiscoverReport {
         DiscoverReport {
@@ -266,5 +279,47 @@ mod tests {
         let report = make_report(1000, 1000);
         let output = format_text(&report, 10, false);
         assert!(output.contains("100.0%"));
+    }
+
+    #[test]
+    fn test_format_text_reports_installed_hermes_plugin() {
+        let _guard = HOME_ENV_LOCK.lock().unwrap();
+        let original_home = std::env::var_os("HOME");
+        let temp_home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(temp_home.path().join(HERMES_PLUGIN_DIR)).unwrap();
+
+        std::env::set_var("HOME", temp_home.path());
+        let output = format_text(&make_report(0, 0), 10, false);
+        restore_home(original_home);
+
+        assert!(
+            output.contains("Hermes plugin is installed"),
+            "Expected Hermes installed note in output but got:\n{}",
+            output
+        );
+    }
+
+    #[test]
+    fn test_format_text_omits_hermes_note_when_plugin_absent() {
+        let _guard = HOME_ENV_LOCK.lock().unwrap();
+        let original_home = std::env::var_os("HOME");
+        let temp_home = tempfile::tempdir().unwrap();
+
+        std::env::set_var("HOME", temp_home.path());
+        let output = format_text(&make_report(0, 0), 10, false);
+        restore_home(original_home);
+
+        assert!(
+            !output.contains("Hermes"),
+            "Expected no Hermes note in output but got:\n{}",
+            output
+        );
+    }
+
+    fn restore_home(original_home: Option<std::ffi::OsString>) {
+        match original_home {
+            Some(home) => std::env::set_var("HOME", home),
+            None => std::env::remove_var("HOME"),
+        }
     }
 }

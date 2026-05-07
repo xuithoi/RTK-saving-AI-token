@@ -45,6 +45,8 @@ pub enum AgentTarget {
     Kilocode,
     /// Google Antigravity
     Antigravity,
+    /// Pi coding agent
+    Pi,
 }
 
 #[derive(Parser)]
@@ -372,6 +374,10 @@ enum Commands {
         /// Install GitHub Copilot integration (VS Code + CLI)
         #[arg(long)]
         copilot: bool,
+
+        /// Install Pi coding agent extension
+        #[arg(long)]
+        pi: bool,
     },
 
     /// Download with compact output (strips progress bars)
@@ -1763,12 +1769,14 @@ fn run_cli() -> Result<i32> {
             uninstall,
             codex,
             copilot,
+            pi,
         } => {
             if show {
-                hooks::init::show_config(codex)?;
+                hooks::init::show_config(codex)?
             } else if uninstall {
                 let cursor = agent == Some(AgentTarget::Cursor);
-                hooks::init::uninstall(global, gemini, codex, cursor, cli.verbose)?;
+                let pi = pi || agent == Some(AgentTarget::Pi);
+                hooks::init::uninstall(global, gemini, codex, cursor, pi, cli.verbose)?;
             } else if gemini {
                 let patch_mode = if auto_patch {
                     hooks::init::PatchMode::Auto
@@ -1780,6 +1788,8 @@ fn run_cli() -> Result<i32> {
                 hooks::init::run_gemini(global, hook_only, patch_mode, cli.verbose)?;
             } else if copilot {
                 hooks::init::run_copilot(cli.verbose)?;
+            } else if pi || agent == Some(AgentTarget::Pi) {
+                hooks::init::run_pi_mode(global, cli.verbose)?
             } else if agent == Some(AgentTarget::Kilocode) {
                 if global {
                     anyhow::bail!("Kilo Code is project-scoped. Use: rtk init --agent kilocode");
@@ -3014,6 +3024,48 @@ mod tests {
                 assert_eq!(args, vec!["cowsay", "hello"]);
             }
             _ => panic!("Expected Commands::Npx for unknown tool"),
+        }
+    }
+
+    #[test]
+    fn test_init_pi_flag_parses() {
+        let cli = Cli::try_parse_from(["rtk", "init", "--pi"]).unwrap();
+        match cli.command {
+            Commands::Init { pi, .. } => assert!(pi, "--pi flag must be set"),
+            _ => panic!("Expected Init command"),
+        }
+    }
+
+    #[test]
+    fn test_init_agent_pi_parses() {
+        let cli = Cli::try_parse_from(["rtk", "init", "--agent", "pi"]).unwrap();
+        match cli.command {
+            Commands::Init { agent, .. } => {
+                assert_eq!(
+                    agent,
+                    Some(AgentTarget::Pi),
+                    "--agent pi must set Pi variant"
+                );
+            }
+            _ => panic!("Expected Init command"),
+        }
+    }
+
+    #[test]
+    fn test_init_uninstall_pi_parses() {
+        let cli = Cli::try_parse_from(["rtk", "init", "--uninstall", "--pi", "--global"]).unwrap();
+        match cli.command {
+            Commands::Init {
+                uninstall,
+                pi,
+                global,
+                ..
+            } => {
+                assert!(uninstall);
+                assert!(pi);
+                assert!(global);
+            }
+            _ => panic!("Expected Init command"),
         }
     }
 }

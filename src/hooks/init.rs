@@ -2656,13 +2656,14 @@ fn uninstall_gemini(verbose: u8) -> Result<Vec<String>> {
 // ── Copilot integration ─────────────────────────────────────
 
 const COPILOT_HOOK_JSON: &str = r#"{
+  "version": 1,
   "hooks": {
-    "PreToolUse": [
+    "preToolUse": [
       {
         "type": "command",
-        "command": "rtk hook copilot",
+        "bash": "rtk hook copilot",
         "cwd": ".",
-        "timeout": 5
+        "timeoutSec": 5
       }
     ]
   }
